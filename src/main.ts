@@ -171,8 +171,8 @@ function step(dt: number, t: number) {
   for (const f of fishes) {
     // turning: two oscillators plus a random walk — the oscillator
     // parameters come from this fish's color, size, and shape (motionDNA)
-    f.drift += (Math.random() - 0.5) * 3 * dt;
-    f.drift = Math.max(-1, Math.min(1, f.drift * (1 - 0.3 * dt)));
+    f.drift += (Math.random() - 0.5) * 1.2 * dt;
+    f.drift = Math.max(-0.6, Math.min(0.6, f.drift * (1 - 0.2 * dt)));
     const turn =
       Math.sin(t * f.n1f + f.phase) * f.n1a + Math.sin(t * f.n2f + f.phase * 2.3) * f.n2a;
     f.heading += (turn + f.drift) * dt;
@@ -209,7 +209,7 @@ function step(dt: number, t: number) {
       f.heading += d * 3 * dt;
     }
 
-    const v = f.speed * (1 + 0.25 * Math.sin(t * f.n2f * 0.7 + f.phase)); // cruise surges
+    const v = f.speed * (1 + 0.12 * Math.sin(t * f.n2f * 0.7 + f.phase)); // gentle surges
     f.x += Math.cos(f.heading) * v * dt;
     f.y += Math.sin(f.heading) * v * dt;
   }
@@ -254,14 +254,14 @@ canvas.addEventListener("click", (e) => {
 // motion is a function of what a fish IS: color, size, and shape pick its equations
 function motionDNA(sides: number, r: number, colorIdx: number) {
   return {
-    // size → speed: small polyhedra dart, big ones cruise
-    speed: 40 + (180 * (48 - r)) / 40,
+    // size → speed: small polyhedra drift a bit faster, big ones glide; all chill
+    speed: 20 + (70 * (48 - r)) / 40,
     // shape → wander rhythm: pointy shapes turn often, round ones glide
-    n1f: 1.2 - sides * 0.1 + colorIdx * 0.07,
-    n1a: 0.25 + (8 - sides) * 0.09,
+    n1f: 0.6 - sides * 0.05 + colorIdx * 0.04,
+    n1a: 0.12 + (8 - sides) * 0.04,
     // color → second oscillator offset, so same shapes in different colors differ
-    n2f: 1.0 + colorIdx * 0.35 + r * 0.03,
-    n2a: 0.08 + (sides % 3) * 0.12,
+    n2f: 0.5 + colorIdx * 0.2 + r * 0.015,
+    n2a: 0.04 + (sides % 3) * 0.05,
     // color + shape → preferred depth band
     depth: 0.15 + ((colorIdx * 0.23 + sides * 0.11) % 0.7),
   };
@@ -331,13 +331,13 @@ window.addEventListener("keydown", (e) => {
 
 resize();
 
-// a school of independent polyhedron fish, scattered and varied
+// two starter fish, each its own kind
 const school: [number, number, number][] = [
-  [6, 24, 2], [3, 16, 0], [4, 18, 1], [5, 20, 3], [7, 15, 4],
-  [8, 13, 5], [3, 12, 2], [5, 14, 0], [6, 17, 3], [4, 11, 4],
+  [6, 24, 2], // blue hexagon
+  [5, 18, 0], // orange pentagon
 ];
 school.forEach(([s, r, ci], i) => {
-  spawnFish(W * (0.12 + 0.76 * ((i * 0.38 + 0.21) % 1)), H * (0.18 + 0.62 * ((i * 0.61 + 0.37) % 1)), s, r, PALETTE[ci]);
+  spawnFish(W * (0.3 + 0.4 * i), H * (0.35 + 0.3 * i), s, r, PALETTE[ci]);
 });
 
 requestAnimationFrame(loop);
