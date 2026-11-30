@@ -74,10 +74,8 @@ function darken(hex: string, f: number) {
   return `rgb(${rgb.join(",")})`;
 }
 
-function drawPart(p: Part, alpha = 1) {
-  ctx.globalAlpha = alpha;
-
-  // small fins: triangles on alternating edges
+function drawFins(p: Part) {
+  // small fins: triangles on alternating edges, drawn behind all bodies
   ctx.fillStyle = darken(p.color, 0.65);
   for (let i = 0; i < p.sides; i += 2) {
     const a1 = p.rot + (i / p.sides) * Math.PI * 2;
@@ -85,8 +83,8 @@ function drawPart(p: Part, alpha = 1) {
     const am = (a1 + a2) / 2;
     const mx = p.x + (p.r * Math.cos(a1) + p.r * Math.cos(a2)) / 2;
     const my = p.y + (p.r * Math.sin(a1) + p.r * Math.sin(a2)) / 2;
-    const half = p.r * Math.sin(Math.PI / p.sides) * 0.8;
-    const fin = p.r * 0.34;
+    const half = p.r * Math.sin(Math.PI / p.sides) * 0.7;
+    const fin = p.r * 0.26;
     const nx = Math.cos(am);
     const ny = Math.sin(am);
     ctx.beginPath();
@@ -96,8 +94,10 @@ function drawPart(p: Part, alpha = 1) {
     ctx.closePath();
     ctx.fill();
   }
+}
 
-  // body
+function drawBody(p: Part, alpha = 1) {
+  ctx.globalAlpha = alpha;
   polygonPath(p.x, p.y, p.r, p.sides, p.rot);
   ctx.fillStyle = p.color;
   ctx.fill();
@@ -128,10 +128,9 @@ function drawFish(f: Fish, t: number) {
   ctx.rotate(f.heading);
   if (facingLeft) ctx.scale(1, -1); // keep fish upright while swimming left
   const wag = Math.sin(t * (4 + f.speed * 0.08) + f.phase); // faster fish wag faster
-  for (const p of f.parts) {
-    const tail = Math.max(0, -p.x) * 0.18; // rear parts sway more
-    drawPart({ ...p, y: p.y + wag * tail });
-  }
+  const parts = f.parts.map((p) => ({ ...p, y: p.y + wag * Math.max(0, -p.x) * 0.18 }));
+  for (const p of parts) drawFins(p); // fins behind every body
+  for (const p of parts) drawBody(p);
   ctx.restore();
 }
 
@@ -170,9 +169,12 @@ function drawScene(t: number) {
   for (const f of fishes) drawFish(f, t);
 
   // draft being composed
-  for (const p of draft) drawPart(p);
-  if (mouse && draft.length >= 0) {
-    drawPart({ sides, r: size, x: mouse.x, y: mouse.y, rot: 0, color }, 0.4);
+  for (const p of draft) drawFins(p);
+  for (const p of draft) drawBody(p);
+  if (mouse) {
+    const ghost = { sides, r: size, x: mouse.x, y: mouse.y, rot: 0, color };
+    drawFins(ghost);
+    drawBody(ghost, 0.4);
   }
 }
 
@@ -251,7 +253,7 @@ function release() {
     x: cx,
     y: cy,
     heading: Math.random() * Math.PI * 2,
-    speed: 40 + Math.random() * 50,
+    speed: 70 + Math.random() * 80,
     phase: Math.random() * Math.PI * 2,
     wanderA: 0.4 + Math.random() * 0.8,
     wanderB: 0.3 + Math.random() * 0.5,
@@ -315,4 +317,13 @@ window.addEventListener("keydown", (e) => {
 // ---------- go ----------
 
 resize();
+
+// a starter fish, so the tank is alive from the first frame
+draft = [
+  { sides: 6, r: 26, x: W / 2, y: H / 2, rot: 0, color: PALETTE[2] }, // body
+  { sides: 3, r: 16, x: W / 2 - 36, y: H / 2, rot: Math.PI / 2, color: PALETTE[2] }, // tail
+  { sides: 4, r: 11, x: W / 2 - 4, y: H / 2 - 24, rot: 0, color: PALETTE[2] }, // dorsal
+];
+release();
+
 requestAnimationFrame(loop);
