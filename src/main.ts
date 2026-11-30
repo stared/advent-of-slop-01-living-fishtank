@@ -18,8 +18,12 @@ interface Fish {
   heading: number;
   speed: number;
   phase: number; // tail wag
-  wanderA: number; // wander frequency
-  wanderB: number; // wander strength
+  n1f: number; // wander oscillator 1 (unique per fish)
+  n1a: number;
+  n2f: number; // wander oscillator 2 (incommensurate with 1)
+  n2a: number;
+  drift: number; // random-walk heading bias
+  depth: number; // preferred depth, fraction of tank height
   radius: number; // bounding radius, for hit tests
   building: boolean; // the fish currently being composed (still swims)
 }
@@ -186,9 +190,31 @@ function drawScene(t: number) {
 
 function step(dt: number, t: number) {
   for (const f of fishes) {
-    // wander: drifting heading plus occasional impulses
-    f.heading += Math.sin(t * f.wanderA + f.phase) * f.wanderB * dt;
-    if (Math.random() < 0.005) f.heading += (Math.random() - 0.5) * 1.2;
+    // unique turning: two incommensurate oscillators plus a random walk,
+    // every fish draws its own numbers at birth — no shared equations
+    f.drift += (Math.random() - 0.5) * 3 * dt;
+    f.drift = Math.max(-1, Math.min(1, f.drift * (1 - 0.3 * dt)));
+    const turn =
+      Math.sin(t * f.n1f + f.phase) * f.n1a + Math.sin(t * f.n2f + f.phase * 2.3) * f.n2a;
+    f.heading += (turn + f.drift) * dt;
+
+    // linger around this fish's preferred depth
+    const dy = H * f.depth - f.y;
+    f.heading += Math.max(-0.5, Math.min(0.5, dy * 0.003)) * dt;
+
+    // never cruise in formation: veer away from nearby fish
+    for (const g of fishes) {
+      if (g === f) continue;
+      const dx = f.x - g.x;
+      const dyy = f.y - g.y;
+      const d = Math.hypot(dx, dyy) || 1;
+      const min = f.radius + g.radius + 80;
+      if (d < min) {
+        let want = Math.atan2(dyy, dx) - f.heading;
+        want = Math.atan2(Math.sin(want), Math.cos(want));
+        f.heading += want * 2.5 * dt * (1 - d / min);
+      }
+    }
 
     // steer smoothly back toward open water near the walls
     const m = f.radius + 30;
@@ -204,7 +230,7 @@ function step(dt: number, t: number) {
       f.heading += d * 3 * dt;
     }
 
-    const v = f.speed * (1 + 0.25 * Math.sin(t * 1.3 + f.phase)); // cruise surges
+    const v = f.speed * (1 + 0.25 * Math.sin(t * f.n2f * 0.7 + f.phase)); // cruise surges
     f.x += Math.cos(f.heading) * v * dt;
     f.y += Math.sin(f.heading) * v * dt;
   }
@@ -258,17 +284,28 @@ canvas.addEventListener("click", (e) => {
 });
 
 function spawnFish(x: number, y: number): Fish {
+  return makeFish(x, y, [
+    { sides, r: size, x: 0, y: 0, rot: (Math.random() - 0.5) * 0.4, color },
+  ], true);
+}
+
+function makeFish(x: number, y: number, parts: Part[], building = false): Fish {
+  const r = Math.random;
   const f: Fish = {
-    parts: [{ sides, r: size, x: 0, y: 0, rot: (Math.random() - 0.5) * 0.4, color }],
+    parts,
     x,
     y,
-    heading: Math.random() * Math.PI * 2,
-    speed: 70 + Math.random() * 80,
-    phase: Math.random() * Math.PI * 2,
-    wanderA: 0.4 + Math.random() * 0.8,
-    wanderB: 0.3 + Math.random() * 0.5,
-    radius: size,
-    building: true,
+    heading: r() * Math.PI * 2,
+    speed: 50 + r() * 130,
+    phase: r() * Math.PI * 2,
+    n1f: 0.15 + r() * 1.1,
+    n1a: 0.2 + r() * 0.8,
+    n2f: 1.2 + r() * 2.5,
+    n2a: 0.05 + r() * 0.35,
+    drift: 0,
+    depth: 0.15 + r() * 0.65,
+    radius: Math.max(...parts.map((p) => Math.hypot(p.x, p.y) + p.r)),
+    building,
   };
   fishes.push(f);
   return f;
@@ -320,23 +357,28 @@ window.addEventListener("keydown", (e) => {
 
 resize();
 
-// a starter fish, so the tank is alive from the first frame
-const starter: Fish = {
-  parts: [
-    { sides: 6, r: 26, x: 0, y: 0, rot: 0, color: PALETTE[2] }, // body
-    { sides: 3, r: 16, x: -36, y: 0, rot: Math.PI / 2, color: PALETTE[2] }, // tail
-    { sides: 4, r: 11, x: -4, y: -24, rot: 0, color: PALETTE[2] }, // dorsal
-  ],
-  x: W / 2,
-  y: H / 2,
-  heading: 0,
-  speed: 90,
-  phase: 0,
-  wanderA: 0.6,
-  wanderB: 0.4,
-  radius: 52,
-  building: false,
-};
-fishes.push(starter);
+// three independent starter fish, each with its own body plan and its own motion
+const P = (sides: number, r: number, x: number, y: number, rot: number, color: string): Part => ({
+  sides,
+  r,
+  x,
+  y,
+  rot,
+  color,
+});
+makeFish(W * 0.3, H * 0.35, [
+  P(6, 24, 0, 0, 0, PALETTE[2]),
+  P(3, 15, -34, 0, Math.PI / 2, PALETTE[2]),
+  P(4, 10, -4, -22, 0, PALETTE[2]),
+]);
+makeFish(W * 0.62, H * 0.6, [
+  P(5, 20, 0, 0, 0, PALETTE[0]),
+  P(3, 13, -28, 0, Math.PI / 2, PALETTE[0]),
+  P(4, 9, -3, -18, 0, PALETTE[0]),
+]);
+makeFish(W * 0.45, H * 0.78, [
+  P(7, 18, 0, 0, 0, PALETTE[3]),
+  P(3, 12, -26, 0, Math.PI / 2, PALETTE[3]),
+]);
 
 requestAnimationFrame(loop);
