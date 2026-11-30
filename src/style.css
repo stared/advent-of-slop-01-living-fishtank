@@ -1,0 +1,99 @@
+* {
+  box-sizing: border-box;
+  margin: 0;
+}
+
+html,
+body {
+  height: 100%;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  background: #0b1d2a;
+  color: #cfe8f5;
+  overflow: hidden;
+}
+
+#toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  background: #08161f;
+  border-bottom: 1px solid #16323f;
+  flex-wrap: wrap;
+}
+
+.label {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.6;
+}
+
+#shapes,
+#colors {
+  display: flex;
+  gap: 6px;
+}
+
+#shapes button,
+#colors button {
+  width: 30px;
+  height: 30px;
+  border: 1px solid #16323f;
+  border-radius: 6px;
+  background: #0b1d2a;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+
+#shapes button svg {
+  fill: none;
+  stroke: #cfe8f5;
+  stroke-width: 1.5;
+}
+
+#shapes button.active,
+#colors button.active {
+  border-color: #58c1e8;
+  box-shadow: 0 0 0 1px #58c1e8;
+}
+
+#colors button {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+}
+
+#size {
+  width: 110px;
+  accent-color: #58c1e8;
+}
+
+#toolbar > button {
+  font: inherit;
+  font-size: 12px;
+  color: #cfe8f5;
+  background: #12293a;
+  border: 1px solid #16323f;
+  border-radius: 6px;
+  padding: 5px 10px;
+  cursor: pointer;
+}
+
+#toolbar > button:hover {
+  background: #1a3a52;
+}
+
+#hint {
+  font-size: 11px;
+  opacity: 0.45;
+  margin-left: auto;
+}
+
+#tank {
+  display: block;
+  width: 100vw;
+  cursor: crosshair;
+}
