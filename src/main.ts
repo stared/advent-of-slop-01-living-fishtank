@@ -1,37 +1,28 @@
 import "./style.css";
 
-// ---------- model ----------
-
-interface Part {
-  sides: number; // polyhedron (2D: regular polygon)
-  r: number; // circumradius
-  x: number; // offset from the owning fish's position
-  y: number;
-  rot: number;
-  color: string;
-}
+// every polyhedron is its own fish, with its own motion DNA
 
 interface Fish {
-  parts: Part[]; // offsets from the fish's position
+  sides: number;
+  r: number; // circumradius
+  rot: number; // base polygon rotation
+  color: string;
   x: number;
   y: number;
   heading: number;
   speed: number;
-  phase: number; // tail wag
+  phase: number;
   n1f: number; // wander oscillator 1 (unique per fish)
   n1a: number;
   n2f: number; // wander oscillator 2 (incommensurate with 1)
   n2a: number;
   drift: number; // random-walk heading bias
   depth: number; // preferred depth, fraction of tank height
-  radius: number; // bounding radius, for hit tests
-  building: boolean; // the fish currently being composed (still swims)
 }
 
 const PALETTE = ["#f2a65a", "#e8695d", "#58c1e8", "#8fd14f", "#c792ea", "#f5f5f5"];
 
 let fishes: Fish[] = [];
-let building: Fish | null = null;
 let bubbles: { x: number; y: number; r: number; vy: number }[] = [];
 
 // ---------- tool state ----------
@@ -79,17 +70,24 @@ function darken(hex: string, f: number) {
   return `rgb(${rgb.join(",")})`;
 }
 
-function drawFins(p: Part) {
-  // small fins: triangles on alternating edges, drawn behind all bodies
-  ctx.fillStyle = darken(p.color, 0.65);
-  for (let i = 0; i < p.sides; i += 2) {
-    const a1 = p.rot + (i / p.sides) * Math.PI * 2;
-    const a2 = p.rot + ((i + 1) / p.sides) * Math.PI * 2;
+function drawFish(f: Fish, t: number) {
+  const facingLeft = Math.cos(f.heading) < 0;
+  ctx.save();
+  ctx.translate(f.x, f.y + Math.sin(t * 2 + f.phase) * 2); // gentle bob
+  ctx.rotate(f.heading);
+  if (facingLeft) ctx.scale(1, -1); // keep fish upright while swimming left
+
+  // fins flutter on this fish's own rhythm
+  const flutter = 1 + 0.2 * Math.sin(t * (3 + f.n2f) + f.phase);
+  ctx.fillStyle = darken(f.color, 0.65);
+  for (let i = 0; i < f.sides; i += 2) {
+    const a1 = f.rot + (i / f.sides) * Math.PI * 2;
+    const a2 = f.rot + ((i + 1) / f.sides) * Math.PI * 2;
     const am = (a1 + a2) / 2;
-    const mx = p.x + (p.r * Math.cos(a1) + p.r * Math.cos(a2)) / 2;
-    const my = p.y + (p.r * Math.sin(a1) + p.r * Math.sin(a2)) / 2;
-    const half = p.r * Math.sin(Math.PI / p.sides) * 0.7;
-    const fin = p.r * 0.26;
+    const mx = (f.r * Math.cos(a1) + f.r * Math.cos(a2)) / 2;
+    const my = (f.r * Math.sin(a1) + f.r * Math.sin(a2)) / 2;
+    const half = f.r * Math.sin(Math.PI / f.sides) * 0.7;
+    const fin = f.r * 0.26 * flutter;
     const nx = Math.cos(am);
     const ny = Math.sin(am);
     ctx.beginPath();
@@ -99,21 +97,19 @@ function drawFins(p: Part) {
     ctx.closePath();
     ctx.fill();
   }
-}
 
-function drawBody(p: Part, alpha = 1) {
-  ctx.globalAlpha = alpha;
-  polygonPath(p.x, p.y, p.r, p.sides, p.rot);
-  ctx.fillStyle = p.color;
+  // body
+  polygonPath(0, 0, f.r, f.sides, f.rot);
+  ctx.fillStyle = f.color;
   ctx.fill();
   ctx.strokeStyle = "rgba(8, 22, 31, 0.8)";
   ctx.lineWidth = 1.5;
   ctx.stroke();
 
-  // eye, facing the fish's forward (+x) direction
-  const er = Math.max(1.5, p.r * 0.17);
-  const ex = p.x + p.r * 0.5;
-  const ey = p.y - p.r * 0.15;
+  // eye, facing forward (+x)
+  const er = Math.max(1.5, f.r * 0.17);
+  const ex = f.r * 0.5;
+  const ey = -f.r * 0.15;
   ctx.fillStyle = "#f8fbfd";
   ctx.beginPath();
   ctx.arc(ex, ey, er, 0, Math.PI * 2);
@@ -123,25 +119,6 @@ function drawBody(p: Part, alpha = 1) {
   ctx.arc(ex + er * 0.3, ey, er * 0.55, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.globalAlpha = 1;
-}
-
-function drawFish(f: Fish, t: number) {
-  const facingLeft = Math.cos(f.heading) < 0;
-  ctx.save();
-  ctx.translate(f.x, f.y + Math.sin(t * 2 + f.phase) * 2); // gentle bob
-  ctx.rotate(f.heading);
-  if (facingLeft) ctx.scale(1, -1); // keep fish upright while swimming left
-  const freq = 4 + f.speed * 0.08; // faster fish wiggle faster
-  const rear = Math.max(1, ...f.parts.map((p) => Math.max(0, -p.x)));
-  // swimming wave: oscillation travels from head to tail, growing toward the back
-  const parts = f.parts.map((p) => {
-    const back = Math.max(0, -p.x) / rear; // 0 at head, 1 at tail
-    const wave = Math.sin(t * freq + f.phase - p.x * 0.045);
-    return { ...p, y: p.y + wave * (0.06 + 0.3 * back) * f.radius };
-  });
-  for (const p of parts) drawFins(p); // fins behind every body
-  for (const p of parts) drawBody(p);
   ctx.restore();
 }
 
@@ -180,9 +157,11 @@ function drawScene(t: number) {
   for (const f of fishes) drawFish(f, t);
 
   if (mouse) {
-    const ghost = { sides, r: size, x: mouse.x, y: mouse.y, rot: 0, color };
-    drawFins(ghost);
-    drawBody(ghost, 0.4);
+    ctx.globalAlpha = 0.4;
+    polygonPath(mouse.x, mouse.y, size, sides, 0);
+    ctx.fillStyle = color;
+    ctx.fill();
+    ctx.globalAlpha = 1;
   }
 }
 
@@ -191,7 +170,7 @@ function drawScene(t: number) {
 function step(dt: number, t: number) {
   for (const f of fishes) {
     // unique turning: two incommensurate oscillators plus a random walk,
-    // every fish draws its own numbers at birth — no shared equations
+    // every fish drew its own numbers at birth — no shared equations
     f.drift += (Math.random() - 0.5) * 3 * dt;
     f.drift = Math.max(-1, Math.min(1, f.drift * (1 - 0.3 * dt)));
     const turn =
@@ -208,7 +187,7 @@ function step(dt: number, t: number) {
       const dx = f.x - g.x;
       const dyy = f.y - g.y;
       const d = Math.hypot(dx, dyy) || 1;
-      const min = f.radius + g.radius + 80;
+      const min = f.r + g.r + 70;
       if (d < min) {
         let want = Math.atan2(dyy, dx) - f.heading;
         want = Math.atan2(Math.sin(want), Math.cos(want));
@@ -217,7 +196,7 @@ function step(dt: number, t: number) {
     }
 
     // steer smoothly back toward open water near the walls
-    const m = f.radius + 30;
+    const m = f.r + 30;
     let ax = 0;
     let ay = 0;
     if (f.x < m) ax += 1;
@@ -264,48 +243,32 @@ canvas.addEventListener("mouseleave", () => (mouse = null));
 
 canvas.addEventListener("click", (e) => {
   const { x, y } = canvasPos(e);
-  const hit = fishes.find((f) => Math.hypot(f.x - x, f.y - y) <= f.radius);
-
+  const hit = fishes.find((f) => Math.hypot(f.x - x, f.y - y) <= f.r + 6);
   if (hit) {
-    if (hit.building) {
-      // keep composing the fish you are building (it is already swimming)
-      hit.parts.push({ sides, r: size, x: x - hit.x, y: y - hit.y, rot: (Math.random() - 0.5) * 0.4, color });
-      hit.radius = Math.max(hit.radius, Math.hypot(x - hit.x, y - hit.y) + size);
-    } else {
-      // clicking an existing fish removes it
-      fishes = fishes.filter((f) => f !== hit);
-    }
-    return;
+    fishes = fishes.filter((f) => f !== hit); // click a fish to remove it
+  } else {
+    spawnFish(x, y); // click empty water: a new polyhedron fish, on its own equation
   }
-
-  // clicking empty water: the fish you were building is done, a new one starts swimming here
-  if (building) building.building = false;
-  building = spawnFish(x, y);
 });
 
-function spawnFish(x: number, y: number): Fish {
-  return makeFish(x, y, [
-    { sides, r: size, x: 0, y: 0, rot: (Math.random() - 0.5) * 0.4, color },
-  ], true);
-}
-
-function makeFish(x: number, y: number, parts: Part[], building = false): Fish {
-  const r = Math.random;
+function spawnFish(x: number, y: number, s = sides, r = size, c = color): Fish {
+  const rnd = Math.random;
   const f: Fish = {
-    parts,
+    sides: s,
+    r,
+    rot: (rnd() - 0.5) * 0.6,
+    color: c,
     x,
     y,
-    heading: r() * Math.PI * 2,
-    speed: 50 + r() * 130,
-    phase: r() * Math.PI * 2,
-    n1f: 0.15 + r() * 1.1,
-    n1a: 0.2 + r() * 0.8,
-    n2f: 1.2 + r() * 2.5,
-    n2a: 0.05 + r() * 0.35,
+    heading: rnd() * Math.PI * 2,
+    speed: 50 + rnd() * 130,
+    phase: rnd() * Math.PI * 2,
+    n1f: 0.15 + rnd() * 1.1,
+    n1a: 0.2 + rnd() * 0.8,
+    n2f: 1.2 + rnd() * 2.5,
+    n2a: 0.05 + rnd() * 0.35,
     drift: 0,
-    depth: 0.15 + r() * 0.65,
-    radius: Math.max(...parts.map((p) => Math.hypot(p.x, p.y) + p.r)),
-    building,
+    depth: 0.15 + rnd() * 0.65,
   };
   fishes.push(f);
   return f;
@@ -357,28 +320,13 @@ window.addEventListener("keydown", (e) => {
 
 resize();
 
-// three independent starter fish, each with its own body plan and its own motion
-const P = (sides: number, r: number, x: number, y: number, rot: number, color: string): Part => ({
-  sides,
-  r,
-  x,
-  y,
-  rot,
-  color,
+// a school of independent polyhedron fish, scattered and varied
+const school: [number, number, number][] = [
+  [6, 24, 2], [3, 16, 0], [4, 18, 1], [5, 20, 3], [7, 15, 4],
+  [8, 13, 5], [3, 12, 2], [5, 14, 0], [6, 17, 3], [4, 11, 4],
+];
+school.forEach(([s, r, ci], i) => {
+  spawnFish(W * (0.12 + 0.76 * ((i * 0.38 + 0.21) % 1)), H * (0.18 + 0.62 * ((i * 0.61 + 0.37) % 1)), s, r, PALETTE[ci]);
 });
-makeFish(W * 0.3, H * 0.35, [
-  P(6, 24, 0, 0, 0, PALETTE[2]),
-  P(3, 15, -34, 0, Math.PI / 2, PALETTE[2]),
-  P(4, 10, -4, -22, 0, PALETTE[2]),
-]);
-makeFish(W * 0.62, H * 0.6, [
-  P(5, 20, 0, 0, 0, PALETTE[0]),
-  P(3, 13, -28, 0, Math.PI / 2, PALETTE[0]),
-  P(4, 9, -3, -18, 0, PALETTE[0]),
-]);
-makeFish(W * 0.45, H * 0.78, [
-  P(7, 18, 0, 0, 0, PALETTE[3]),
-  P(3, 12, -26, 0, Math.PI / 2, PALETTE[3]),
-]);
 
 requestAnimationFrame(loop);
