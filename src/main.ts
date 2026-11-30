@@ -169,8 +169,8 @@ function drawScene(t: number) {
 
 function step(dt: number, t: number) {
   for (const f of fishes) {
-    // unique turning: two incommensurate oscillators plus a random walk,
-    // every fish drew its own numbers at birth — no shared equations
+    // turning: two oscillators plus a random walk — the oscillator
+    // parameters come from this fish's color, size, and shape (motionDNA)
     f.drift += (Math.random() - 0.5) * 3 * dt;
     f.drift = Math.max(-1, Math.min(1, f.drift * (1 - 0.3 * dt)));
     const turn =
@@ -251,24 +251,35 @@ canvas.addEventListener("click", (e) => {
   }
 });
 
+// motion is a function of what a fish IS: color, size, and shape pick its equations
+function motionDNA(sides: number, r: number, colorIdx: number) {
+  return {
+    // size → speed: small polyhedra dart, big ones cruise
+    speed: 40 + (180 * (48 - r)) / 40,
+    // shape → wander rhythm: pointy shapes turn often, round ones glide
+    n1f: 1.2 - sides * 0.1 + colorIdx * 0.07,
+    n1a: 0.25 + (8 - sides) * 0.09,
+    // color → second oscillator offset, so same shapes in different colors differ
+    n2f: 1.0 + colorIdx * 0.35 + r * 0.03,
+    n2a: 0.08 + (sides % 3) * 0.12,
+    // color + shape → preferred depth band
+    depth: 0.15 + ((colorIdx * 0.23 + sides * 0.11) % 0.7),
+  };
+}
+
 function spawnFish(x: number, y: number, s = sides, r = size, c = color): Fish {
-  const rnd = Math.random;
+  const dna = motionDNA(s, r, Math.max(0, PALETTE.indexOf(c)));
   const f: Fish = {
     sides: s,
     r,
-    rot: (rnd() - 0.5) * 0.6,
+    rot: (Math.random() - 0.5) * 0.6,
     color: c,
     x,
     y,
-    heading: rnd() * Math.PI * 2,
-    speed: 50 + rnd() * 130,
-    phase: rnd() * Math.PI * 2,
-    n1f: 0.15 + rnd() * 1.1,
-    n1a: 0.2 + rnd() * 0.8,
-    n2f: 1.2 + rnd() * 2.5,
-    n2a: 0.05 + rnd() * 0.35,
+    heading: Math.random() * Math.PI * 2,
+    phase: Math.random() * Math.PI * 2, // only the starting phase is random
     drift: 0,
-    depth: 0.15 + rnd() * 0.65,
+    ...dna,
   };
   fishes.push(f);
   return f;
