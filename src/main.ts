@@ -128,8 +128,14 @@ function drawFish(f: Fish, t: number) {
   ctx.translate(f.x, f.y + Math.sin(t * 2 + f.phase) * 2); // gentle bob
   ctx.rotate(f.heading);
   if (facingLeft) ctx.scale(1, -1); // keep fish upright while swimming left
-  const wag = Math.sin(t * (4 + f.speed * 0.08) + f.phase); // faster fish wag faster
-  const parts = f.parts.map((p) => ({ ...p, y: p.y + wag * Math.max(0, -p.x) * 0.18 }));
+  const freq = 4 + f.speed * 0.08; // faster fish wiggle faster
+  const rear = Math.max(1, ...f.parts.map((p) => Math.max(0, -p.x)));
+  // swimming wave: oscillation travels from head to tail, growing toward the back
+  const parts = f.parts.map((p) => {
+    const back = Math.max(0, -p.x) / rear; // 0 at head, 1 at tail
+    const wave = Math.sin(t * freq + f.phase - p.x * 0.045);
+    return { ...p, y: p.y + wave * (0.06 + 0.3 * back) * f.radius };
+  });
   for (const p of parts) drawFins(p); // fins behind every body
   for (const p of parts) drawBody(p);
   ctx.restore();
