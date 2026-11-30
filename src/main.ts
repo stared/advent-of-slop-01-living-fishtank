@@ -5,14 +5,14 @@ import "./style.css";
 interface Part {
   sides: number; // polyhedron (2D: regular polygon)
   r: number; // circumradius
-  x: number; // position (draft: absolute; fish: offset from centroid)
+  x: number; // offset from the owning fish's position
   y: number;
   rot: number;
   color: string;
 }
 
 interface Fish {
-  parts: Part[];
+  parts: Part[]; // offsets from the fish's position
   x: number;
   y: number;
   heading: number;
@@ -21,12 +21,13 @@ interface Fish {
   wanderA: number; // wander frequency
   wanderB: number; // wander strength
   radius: number; // bounding radius, for hit tests
+  building: boolean; // the fish currently being composed (still swims)
 }
 
 const PALETTE = ["#f2a65a", "#e8695d", "#58c1e8", "#8fd14f", "#c792ea", "#f5f5f5"];
 
-let draft: Part[] = [];
 let fishes: Fish[] = [];
+let building: Fish | null = null;
 let bubbles: { x: number; y: number; r: number; vy: number }[] = [];
 
 // ---------- tool state ----------
@@ -168,9 +169,6 @@ function drawScene(t: number) {
 
   for (const f of fishes) drawFish(f, t);
 
-  // draft being composed
-  for (const p of draft) drawFins(p);
-  for (const p of draft) drawBody(p);
   if (mouse) {
     const ghost = { sides, r: size, x: mouse.x, y: mouse.y, rot: 0, color };
     drawFins(ghost);
@@ -234,48 +232,40 @@ canvas.addEventListener("mouseleave", () => (mouse = null));
 
 canvas.addEventListener("click", (e) => {
   const { x, y } = canvasPos(e);
-
-  // clicking an existing fish removes it
   const hit = fishes.find((f) => Math.hypot(f.x - x, f.y - y) <= f.radius);
+
   if (hit) {
-    fishes = fishes.filter((f) => f !== hit);
+    if (hit.building) {
+      // keep composing the fish you are building (it is already swimming)
+      hit.parts.push({ sides, r: size, x: x - hit.x, y: y - hit.y, rot: (Math.random() - 0.5) * 0.4, color });
+      hit.radius = Math.max(hit.radius, Math.hypot(x - hit.x, y - hit.y) + size);
+    } else {
+      // clicking an existing fish removes it
+      fishes = fishes.filter((f) => f !== hit);
+    }
     return;
   }
 
-  // clicking on or near the draft keeps composing it
-  if (draft.length > 0) {
-    const cx = draft.reduce((s, p) => s + p.x, 0) / draft.length;
-    const cy = draft.reduce((s, p) => s + p.y, 0) / draft.length;
-    const r = Math.max(...draft.map((p) => Math.hypot(p.x - cx, p.y - cy) + p.r));
-    if (Math.hypot(x - cx, y - cy) <= r + 30) {
-      draft.push({ sides, r: size, x, y, rot: (Math.random() - 0.5) * 0.4, color });
-      return;
-    }
-  }
-
-  // clicking empty water releases the draft — it starts swimming — and begins a new one
-  release();
-  draft.push({ sides, r: size, x, y, rot: (Math.random() - 0.5) * 0.4, color });
+  // clicking empty water: the fish you were building is done, a new one starts swimming here
+  if (building) building.building = false;
+  building = spawnFish(x, y);
 });
 
-function release() {
-  if (draft.length === 0) return;
-  const cx = draft.reduce((s, p) => s + p.x, 0) / draft.length;
-  const cy = draft.reduce((s, p) => s + p.y, 0) / draft.length;
-  const parts = draft.map((p) => ({ ...p, x: p.x - cx, y: p.y - cy }));
-  const radius = Math.max(...parts.map((p) => Math.hypot(p.x, p.y) + p.r));
-  fishes.push({
-    parts,
-    x: cx,
-    y: cy,
+function spawnFish(x: number, y: number): Fish {
+  const f: Fish = {
+    parts: [{ sides, r: size, x: 0, y: 0, rot: (Math.random() - 0.5) * 0.4, color }],
+    x,
+    y,
     heading: Math.random() * Math.PI * 2,
     speed: 70 + Math.random() * 80,
     phase: Math.random() * Math.PI * 2,
     wanderA: 0.4 + Math.random() * 0.8,
     wanderB: 0.3 + Math.random() * 0.5,
-    radius,
-  });
-  draft = [];
+    radius: size,
+    building: true,
+  };
+  fishes.push(f);
+  return f;
 }
 
 // ---------- toolbar ----------
@@ -325,11 +315,22 @@ window.addEventListener("keydown", (e) => {
 resize();
 
 // a starter fish, so the tank is alive from the first frame
-draft = [
-  { sides: 6, r: 26, x: W / 2, y: H / 2, rot: 0, color: PALETTE[2] }, // body
-  { sides: 3, r: 16, x: W / 2 - 36, y: H / 2, rot: Math.PI / 2, color: PALETTE[2] }, // tail
-  { sides: 4, r: 11, x: W / 2 - 4, y: H / 2 - 24, rot: 0, color: PALETTE[2] }, // dorsal
-];
-release();
+const starter: Fish = {
+  parts: [
+    { sides: 6, r: 26, x: 0, y: 0, rot: 0, color: PALETTE[2] }, // body
+    { sides: 3, r: 16, x: -36, y: 0, rot: Math.PI / 2, color: PALETTE[2] }, // tail
+    { sides: 4, r: 11, x: -4, y: -24, rot: 0, color: PALETTE[2] }, // dorsal
+  ],
+  x: W / 2,
+  y: H / 2,
+  heading: 0,
+  speed: 90,
+  phase: 0,
+  wanderA: 0.6,
+  wanderB: 0.4,
+  radius: 52,
+  building: false,
+};
+fishes.push(starter);
 
 requestAnimationFrame(loop);
