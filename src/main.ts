@@ -18,6 +18,8 @@ interface Fish {
   heading: number;
   speed: number;
   phase: number; // tail wag
+  wanderA: number; // wander frequency
+  wanderB: number; // wander strength
   radius: number; // bounding radius, for hit tests
 }
 
@@ -66,24 +68,66 @@ function polygonPath(x: number, y: number, r: number, n: number, rot: number) {
   ctx.closePath();
 }
 
+function darken(hex: string, f: number) {
+  const n = parseInt(hex.slice(1), 16);
+  const rgb = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map((v) => Math.round(v * f));
+  return `rgb(${rgb.join(",")})`;
+}
+
 function drawPart(p: Part, alpha = 1) {
-  polygonPath(p.x, p.y, p.r, p.sides, p.rot);
   ctx.globalAlpha = alpha;
+
+  // small fins: triangles on alternating edges
+  ctx.fillStyle = darken(p.color, 0.65);
+  for (let i = 0; i < p.sides; i += 2) {
+    const a1 = p.rot + (i / p.sides) * Math.PI * 2;
+    const a2 = p.rot + ((i + 1) / p.sides) * Math.PI * 2;
+    const am = (a1 + a2) / 2;
+    const mx = p.x + (p.r * Math.cos(a1) + p.r * Math.cos(a2)) / 2;
+    const my = p.y + (p.r * Math.sin(a1) + p.r * Math.sin(a2)) / 2;
+    const half = p.r * Math.sin(Math.PI / p.sides) * 0.8;
+    const fin = p.r * 0.34;
+    const nx = Math.cos(am);
+    const ny = Math.sin(am);
+    ctx.beginPath();
+    ctx.moveTo(mx + nx * fin, my + ny * fin);
+    ctx.lineTo(mx - ny * half, my + nx * half);
+    ctx.lineTo(mx + ny * half, my - nx * half);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // body
+  polygonPath(p.x, p.y, p.r, p.sides, p.rot);
   ctx.fillStyle = p.color;
   ctx.fill();
   ctx.strokeStyle = "rgba(8, 22, 31, 0.8)";
   ctx.lineWidth = 1.5;
   ctx.stroke();
+
+  // eye, facing the fish's forward (+x) direction
+  const er = Math.max(1.5, p.r * 0.17);
+  const ex = p.x + p.r * 0.5;
+  const ey = p.y - p.r * 0.15;
+  ctx.fillStyle = "#f8fbfd";
+  ctx.beginPath();
+  ctx.arc(ex, ey, er, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#08161f";
+  ctx.beginPath();
+  ctx.arc(ex + er * 0.3, ey, er * 0.55, 0, Math.PI * 2);
+  ctx.fill();
+
   ctx.globalAlpha = 1;
 }
 
 function drawFish(f: Fish, t: number) {
   const facingLeft = Math.cos(f.heading) < 0;
   ctx.save();
-  ctx.translate(f.x, f.y);
+  ctx.translate(f.x, f.y + Math.sin(t * 2 + f.phase) * 2); // gentle bob
   ctx.rotate(f.heading);
   if (facingLeft) ctx.scale(1, -1); // keep fish upright while swimming left
-  const wag = Math.sin(t * 6 + f.phase);
+  const wag = Math.sin(t * (4 + f.speed * 0.08) + f.phase); // faster fish wag faster
   for (const p of f.parts) {
     const tail = Math.max(0, -p.x) * 0.18; // rear parts sway more
     drawPart({ ...p, y: p.y + wag * tail });
@@ -136,14 +180,27 @@ function drawScene(t: number) {
 
 function step(dt: number, t: number) {
   for (const f of fishes) {
-    f.heading += Math.sin(t * 0.7 + f.phase) * 0.4 * dt;
-    f.x += Math.cos(f.heading) * f.speed * dt;
-    f.y += Math.sin(f.heading) * f.speed * dt;
-    const m = f.radius + 10;
-    if (f.x < m && Math.cos(f.heading) < 0) f.heading = Math.PI - f.heading;
-    if (f.x > W - m && Math.cos(f.heading) > 0) f.heading = Math.PI - f.heading;
-    if (f.y < m && Math.sin(f.heading) < 0) f.heading = -f.heading;
-    if (f.y > H - 34 && Math.sin(f.heading) > 0) f.heading = -f.heading;
+    // wander: drifting heading plus occasional impulses
+    f.heading += Math.sin(t * f.wanderA + f.phase) * f.wanderB * dt;
+    if (Math.random() < 0.005) f.heading += (Math.random() - 0.5) * 1.2;
+
+    // steer smoothly back toward open water near the walls
+    const m = f.radius + 30;
+    let ax = 0;
+    let ay = 0;
+    if (f.x < m) ax += 1;
+    if (f.x > W - m) ax -= 1;
+    if (f.y < m) ay += 1;
+    if (f.y > H - 34) ay -= 1;
+    if (ax !== 0 || ay !== 0) {
+      let d = Math.atan2(ay, ax) - f.heading;
+      d = Math.atan2(Math.sin(d), Math.cos(d));
+      f.heading += d * 3 * dt;
+    }
+
+    const v = f.speed * (1 + 0.25 * Math.sin(t * 1.3 + f.phase)); // cruise surges
+    f.x += Math.cos(f.heading) * v * dt;
+    f.y += Math.sin(f.heading) * v * dt;
   }
 
   if (Math.random() < 0.03) {
@@ -196,6 +253,8 @@ function release() {
     heading: Math.random() * Math.PI * 2,
     speed: 40 + Math.random() * 50,
     phase: Math.random() * Math.PI * 2,
+    wanderA: 0.4 + Math.random() * 0.8,
+    wanderB: 0.3 + Math.random() * 0.5,
     radius,
   });
   draft = [];
