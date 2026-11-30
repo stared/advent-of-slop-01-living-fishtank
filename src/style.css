@@ -64,6 +64,17 @@ body {
   accent-color: #58c1e8;
 }
 
+#series {
+  margin-left: auto;
+  color: #58c1e8;
+  font-size: 13px;
+  text-decoration: none;
+}
+
+#series:hover {
+  text-decoration: underline;
+}
+
 #tank {
   display: block;
   width: 100vw;
