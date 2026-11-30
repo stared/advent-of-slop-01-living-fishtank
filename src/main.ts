@@ -234,12 +234,28 @@ canvas.addEventListener("mouseleave", () => (mouse = null));
 
 canvas.addEventListener("click", (e) => {
   const { x, y } = canvasPos(e);
-  draft.push({ sides, r: size, x, y, rot: (Math.random() - 0.5) * 0.4, color });
-});
 
-canvas.addEventListener("dblclick", (e) => {
-  const { x, y } = canvasPos(e);
-  fishes = fishes.filter((f) => Math.hypot(f.x - x, f.y - y) > f.radius);
+  // clicking an existing fish removes it
+  const hit = fishes.find((f) => Math.hypot(f.x - x, f.y - y) <= f.radius);
+  if (hit) {
+    fishes = fishes.filter((f) => f !== hit);
+    return;
+  }
+
+  // clicking on or near the draft keeps composing it
+  if (draft.length > 0) {
+    const cx = draft.reduce((s, p) => s + p.x, 0) / draft.length;
+    const cy = draft.reduce((s, p) => s + p.y, 0) / draft.length;
+    const r = Math.max(...draft.map((p) => Math.hypot(p.x - cx, p.y - cy) + p.r));
+    if (Math.hypot(x - cx, y - cy) <= r + 30) {
+      draft.push({ sides, r: size, x, y, rot: (Math.random() - 0.5) * 0.4, color });
+      return;
+    }
+  }
+
+  // clicking empty water releases the draft — it starts swimming — and begins a new one
+  release();
+  draft.push({ sides, r: size, x, y, rot: (Math.random() - 0.5) * 0.4, color });
 });
 
 function release() {
@@ -260,10 +276,6 @@ function release() {
     radius,
   });
   draft = [];
-}
-
-function undo() {
-  draft.pop();
 }
 
 // ---------- toolbar ----------
@@ -304,14 +316,8 @@ selectColor(0);
 const sizeEl = document.getElementById("size") as HTMLInputElement;
 sizeEl.oninput = () => (size = Number(sizeEl.value));
 
-document.getElementById("undo")!.onclick = undo;
-document.getElementById("release")!.onclick = release;
-document.getElementById("clear")!.onclick = () => (fishes = []);
-
 window.addEventListener("keydown", (e) => {
   if (e.key >= "3" && e.key <= "8") selectShape(Number(e.key));
-  else if (e.key === "Enter") release();
-  else if (e.key === "Backspace") undo();
 });
 
 // ---------- go ----------
